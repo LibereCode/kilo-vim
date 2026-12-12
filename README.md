@@ -1,5 +1,4 @@
-Kilo
-===
+# Kilo
 
 Kilo is a small text editor in less than 1K lines of code (counted with cloc).
 
@@ -24,3 +23,7 @@ style CLI.
 
 Kilo was written by Salvatore Sanfilippo aka antirez and is released
 under the BSD 2 clause license.
+
+## Fork
+
+Changed keybinds and made the editor into a **modal** editor (like _(n)vi(m)_)

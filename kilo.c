@@ -93,6 +93,13 @@ typedef struct hlcolor {
   int r, g, b;
 } hlcolor;
 
+typedef enum {
+  NORMAL,
+  INSERT,
+  VISUAL,
+  SEARCH,
+} EDIT_MODE;
+
 struct editorConfig {
   int cx, cy;     /* Cursor x and y position in characters */
   int rowoff;     /* Offset of row displayed. */
@@ -107,19 +114,22 @@ struct editorConfig {
   char statusmsg[80];
   time_t statusmsg_time;
   struct editorSyntax *syntax; /* Current syntax highlight, or NULL. */
+  EDIT_MODE edit_mode;
 };
 
 static struct editorConfig E;
 
 enum KEY_ACTION {
-  KEY_NULL = 0,    /* NULL */
-  CTRL_C = 3,      /* Ctrl-c */
-  CTRL_D = 4,      /* Ctrl-d */
-  CTRL_F = 6,      /* Ctrl-f */
-  CTRL_H = 8,      /* Ctrl-h */
-  TAB = 9,         /* Tab */
-  CTRL_L = 12,     /* Ctrl+l */
-  ENTER = 13,      /* Enter */
+  KEY_NULL = 0, /* NULL */
+  CTRL_C = 3,   /* Ctrl-c */
+  CTRL_D = 4,   /* Ctrl-d */
+  CTRL_F = 6,   /* Ctrl-f */
+  CTRL_H = 8,   /* Ctrl-h */
+  TAB = 9,      /* Tab */
+  CTRL_L = 12,  /* Ctrl+l */
+  ENTER = 13,   /* Enter */
+  CTRL_N = 14,
+  CTRL_P = 16,
   CTRL_Q = 17,     /* Ctrl-q */
   CTRL_S = 19,     /* Ctrl-s */
   CTRL_U = 21,     /* Ctrl-u */
@@ -311,6 +321,10 @@ int editorReadKey(int fd) {
     }
   }
 }
+
+// enum EDIT_MODE getEditMode() {
+//
+// }
 
 /* Use the ESC [6n escape sequence to query the horizontal cursor position
  * and return it. On error -1 is returned, on success the position of the
@@ -927,6 +941,20 @@ void abAppend(struct abuf *ab, const char *s, int len) {
 
 void abFree(struct abuf *ab) { free(ab->b); }
 
+/* Convert edit_mode enum to a `*char`.
+ * Used in the status-line. */
+char *edit_mode_to_str() {
+  EDIT_MODE m = E.edit_mode;
+  switch (m) {
+  case INSERT:
+    return "INSERT";
+  case VISUAL:
+    return "VISUAL";
+  default:
+    return "NORMAL";
+  };
+}
+
 /* This function writes the whole screen using VT100 escape characters
  * starting from the logical state of the editor in the global state 'E'. */
 void editorRefreshScreen(void) {
@@ -1007,8 +1035,9 @@ void editorRefreshScreen(void) {
   abAppend(&ab, "\x1b[0K", 4);
   abAppend(&ab, "\x1b[7m", 4);
   char status[80], rstatus[80];
-  int len = snprintf(status, sizeof(status), "%.20s - %d lines %s", E.filename,
-                     E.numrows, E.dirty ? "(modified)" : "");
+  int len = snprintf(status, sizeof(status), "|%.20s| %.20s - %d lines %s",
+                     edit_mode_to_str(), E.filename, E.numrows,
+                     E.dirty ? "(modified)" : "");
   int rlen = snprintf(rstatus, sizeof(rstatus), "%d/%d", E.rowoff + E.cy + 1,
                       E.numrows);
   if (len > E.screencols)
@@ -1105,6 +1134,7 @@ void editorFind(int fd) {
       }
       FIND_RESTORE_HL;
       editorSetStatusMessage("");
+      E.edit_mode = NORMAL;
       return;
     } else if (c == ARROW_RIGHT || c == ARROW_DOWN) {
       find_next = 1;
@@ -1306,11 +1336,75 @@ void editorProcessKeypress(int fd) {
     /* Just refresht the line as side effect. */
     break;
   case ESC:
-    /* Nothing to do for ESC in this mode. */
+    E.edit_mode = NORMAL;
     break;
   default:
-    editorInsertChar(c);
-    break;
+    if (E.edit_mode == INSERT) {
+      editorInsertChar(c);
+      break;
+    } else if (E.edit_mode == VISUAL) {
+    } else if (E.edit_mode == SEARCH) {
+    } else {
+      switch (c) {
+      case 'h':
+        editorMoveCursor(ARROW_LEFT);
+        break;
+      case 'j':
+        editorMoveCursor(ARROW_DOWN);
+        break;
+      case 'k':
+        editorMoveCursor(ARROW_UP);
+        break;
+      case 'l':
+        editorMoveCursor(ARROW_RIGHT);
+        break;
+      case 'i':
+        editorMoveCursor(ARROW_LEFT);
+        E.edit_mode = INSERT;
+        break;
+      case 'a':
+        E.edit_mode = INSERT;
+        break;
+      case 'o':
+        editorMoveCursor(ARROW_DOWN);
+        editorInsertNewline();
+        editorMoveCursor(ARROW_UP);
+        break;
+      case 'x':
+        editorMoveCursor(ARROW_RIGHT);
+        editorDelChar();
+        break;
+      case '/':
+        E.edit_mode = SEARCH;
+        editorFind(fd);
+        break;
+      case CTRL_P:
+      case CTRL_N:
+        if (c == CTRL_P && E.cy != 0)
+          E.cy = 0;
+        else if (c == CTRL_N && E.cy != E.screenrows - 1)
+          E.cy = E.screenrows - 1;
+        {
+          int times = E.screenrows;
+          while (times--)
+            editorMoveCursor(c == CTRL_P ? ARROW_UP : ARROW_DOWN);
+        }
+        break;
+        /* TODO: Add more:
+         * [ ] w/b/e
+         * [ ] g(g)/G
+         * [ ] v
+         * [ ] d{motion}
+         * [ ] c{motion}
+         * [ ] r{char}
+         * [ ] y{motion}
+         * [ ] p
+         * [ ] x
+         * */
+      default:
+        break;
+      }
+    }
   }
 
   quit_times = KILO_QUIT_TIMES; /* Reset it to the original value. */
